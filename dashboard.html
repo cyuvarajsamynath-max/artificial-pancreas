@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Artificial Pancreas Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --navy:#102A43; --navy2:#1B3A57; --teal:#0D9488; --mint:#E6FFFA; --cloud:#F8FAFC;
+    --ok:#16A34A; --warn:#F59E0B; --crit:#DC2626;
+    --text:#102A43; --mut:#627D98; --line:#D9E2EC; --white:#fff;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Segoe UI",system-ui,Roboto,sans-serif; background:var(--cloud); color:var(--text); }
+
+  /* sidebar */
+  aside { position:fixed; inset:0 auto 0 0; width:230px; background:var(--navy); color:#fff; display:flex; flex-direction:column; padding:20px 14px; }
+  .brand { display:flex; align-items:center; gap:10px; padding:0 8px 20px; border-bottom:1px solid var(--navy2); }
+  .logo { width:34px; height:34px; border-radius:8px; background:var(--teal); display:grid; place-items:center; font-weight:700; }
+  .brand b { display:block; font-size:14px; line-height:1.2; }
+  .brand span { font-size:11px; color:#9FB3C8; }
+  nav { margin-top:16px; display:flex; flex-direction:column; gap:2px; }
+  nav a { color:#BCCCDC; text-decoration:none; font-size:14px; padding:10px 12px; border-radius:8px; border-left:3px solid transparent; }
+  nav a:hover, nav a.active { background:var(--navy2); color:#fff; border-left-color:var(--teal); }
+  .side-foot { margin-top:auto; padding:12px; background:var(--navy2); border-radius:10px; font-size:12px; color:#BCCCDC; }
+  .side-foot .row { display:flex; justify-content:space-between; margin-top:6px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:var(--crit); margin-right:6px; }
+  .dot.on { background:#34D399; }
+
+  /* main */
+  main { margin-left:230px; padding:22px 28px 40px; max-width:1300px; }
+  .top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:18px; }
+  .top h1 { margin:0; font-size:22px; }
+  .top p { margin:2px 0 0; color:var(--mut); font-size:13px; }
+  .tools { display:flex; gap:10px; align-items:center; font-size:13px; color:var(--mut); }
+  .btn { background:var(--teal); color:#fff; border:0; border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  .btn.off { background:var(--white); color:var(--text); border:1px solid var(--line); }
+
+  #alert { display:flex; align-items:center; gap:12px; padding:14px 18px; border-radius:12px; margin-bottom:18px; font-weight:600; font-size:15px; border:1px solid; }
+  #alert.ok   { background:#F0FDF4; border-color:#BBF7D0; color:#166534; }
+  #alert.warn { background:#FFFBEB; border-color:#FDE68A; color:#92400E; }
+  #alert.crit { background:#FEF2F2; border-color:#FECACA; color:#991B1B; animation:blink 1.2s infinite; }
+  @keyframes blink { 50% { background:#FEE2E2; } }
+  #alert .tag { font-size:11px; padding:3px 8px; border-radius:20px; color:#fff; background:var(--ok); }
+  #alert.warn .tag { background:var(--warn); } #alert.crit .tag { background:var(--crit); }
+
+  .grid { display:grid; gap:16px; margin-bottom:18px; }
+  .g4 { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); }
+  .g2 { grid-template-columns:2fr 1fr; }
+  .card { background:var(--white); border:1px solid var(--line); border-radius:12px; padding:18px; box-shadow:0 1px 2px rgba(16,42,67,.05); }
+  .card.mint { background:var(--mint); border-color:#B2F0E6; }
+  .label { font-size:12px; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .val { font-size:32px; font-weight:700; margin-top:8px; display:flex; align-items:baseline; gap:6px; }
+  .val .unit { font-size:13px; color:var(--mut); font-weight:500; }
+  .sub { font-size:12px; color:var(--mut); margin-top:6px; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px; color:#fff; background:var(--ok); margin-left:auto; }
+  .pill.warn { background:var(--warn); } .pill.crit { background:var(--crit); }
+  .big .val { font-size:52px; }
+  .trend { font-size:28px; color:var(--teal); }
+  h2 { font-size:15px; margin:0 0 12px; }
+  .chartbox { height:340px; position:relative; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:8px 4px; border-bottom:1px solid var(--line); }
+  td:first-child { color:var(--mut); width:70px; }
+  .empty { color:var(--mut); font-size:13px; }
+
+  @media (max-width:860px) {
+    aside { position:static; width:auto; flex-direction:row; align-items:center; padding:10px 14px; }
+    nav, .side-foot { display:none; } .brand { border:0; padding:0; }
+    main { margin-left:0; padding:16px; } .g2 { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><div class="logo">AP</div><div><b>Artificial Pancreas</b><span>Biomedical Engineering Project</span></div></div>
+  <nav>
+    <a href="#overview" class="active">Overview</a>
+    <a href="#vitals">Vitals</a>
+    <a href="#prediction">Prediction</a>
+    <a href="#insulin">Insulin control</a>
+    <a href="#trend">Glucose trend</a>
+    <a href="#alerts">Alert log</a>
+  </nav>
+  <div class="side-foot">
+    <div><span id="dot" class="dot"></span><span id="conn">Connecting...</span></div>
+    <div class="row"><span>Source</span><span>Sensor / Simulator</span></div>
+    <div class="row"><span>Updated</span><span id="updated">--</span></div>
+  </div>
+</aside>
+
+<main>
+  <div class="top" id="overview">
+    <div><h1>Patient Monitoring Dashboard</h1><p>Real-time glucose monitoring, prediction and insulin control</p></div>
+    <div class="tools"><span id="clock"></span><button class="btn off" id="soundBtn">Enable alert sound</button></div>
+  </div>
+
+  <div id="alert" class="ok"><span class="tag">STATUS</span><span id="alertText">Waiting for data...</span></div>
+
+  <div class="grid g2" id="vitals">
+    <div class="card mint big">
+      <div class="label">Current glucose</div>
+      <div class="val"><span id="glucose">--</span><span class="unit">mg/dL</span><span class="trend" id="trendArrow"></span><span class="pill" id="gpill">--</span></div>
+      <div class="sub">Target range 70-140 mg/dL</div>
+    </div>
+    <div class="card">
+      <div class="label">Heart rate</div>
+      <div class="val"><span id="hr">--</span><span class="unit">bpm</span></div>
+      <div class="label" style="margin-top:16px">Body temperature</div>
+      <div class="val"><span id="temp">--</span><span class="unit">°C</span></div>
+      <div class="label" style="margin-top:16px">Physical activity</div>
+      <div class="val"><span id="act">--</span><span class="unit" id="actstatus"></span></div>
+    </div>
+  </div>
+
+  <div class="grid g4">
+    <div class="card" id="prediction"><div class="label">Predicted glucose · 30 min</div>
+      <div class="val"><span id="p30">--</span><span class="unit">mg/dL</span></div><div class="sub">LSTM model</div></div>
+    <div class="card"><div class="label">Predicted glucose · 60 min</div>
+      <div class="val"><span id="p60">--</span><span class="unit">mg/dL</span></div><div class="sub">LSTM model</div></div>
+    <div class="card" id="insulin"><div class="label">Insulin delivery</div>
+      <div class="val"><span id="ins">--</span><span class="unit">units</span></div><div class="sub" id="insstatus">Waiting for PID controller</div></div>
+  </div>
+
+  <div class="grid g2">
+    <div class="card" id="trend"><h2>Glucose trend and prediction</h2><div class="chartbox"><canvas id="chart"></canvas></div></div>
+    <div class="card" id="alerts"><h2>Alert log</h2><div id="log"><div class="empty">No alerts yet.</div></div></div>
+  </div>
+</main>
+
+<script>
+const DB = "https://artificial-pancreas-5b624-default-rtdb.asia-southeast1.firebasedatabase.app";
+const POLL_MS = 3000, LOW = 70, HIGH_T = 140, HIGH = 180, MAX_POINTS = 60;
+const $ = id => document.getElementById(id);
+const num = v => (v === null || v === undefined || isNaN(v)) ? null : Number(v);
+const fmt = (v, d=1) => v === null ? "--" : v.toFixed(d);
+
+setInterval(() => $("clock").textContent = new Date().toLocaleString(), 1000);
+
+// chart
+const chart = new Chart($("chart"), {
+  type: "line",
+  data: { labels: [], datasets: [
+    { label: "Glucose", data: [], borderColor: "#0D9488", backgroundColor: "#0D9488", tension: .3, pointRadius: 0, borderWidth: 2.5, order: 1 },
+    { label: "Predicted 30 min", data: [], borderColor: "#F59E0B", borderDash: [6,4], tension: .3, pointRadius: 0, borderWidth: 2, order: 1 },
+    { label: "Predicted 60 min", data: [], borderColor: "#102A43", borderDash: [2,4], tension: .3, pointRadius: 0, borderWidth: 2, order: 1 },
+    { label: "Low limit (70)", data: [], borderColor: "#DC2626", borderWidth: 1, pointRadius: 0, order: 3 },
+    { label: "Target range", data: [], borderColor: "transparent", backgroundColor: "#E6FFFA", pointRadius: 0, fill: "-1", order: 4 }
+  ]},
+  options: { responsive: true, maintainAspectRatio: false, animation: false,
+    scales: { y: { suggestedMin: 40, suggestedMax: 220, title: { display: true, text: "mg/dL" }, grid: { color: "#E5EAF0" } },
+              x: { ticks: { maxTicksLimit: 8 }, grid: { display: false } } },
+    plugins: { legend: { position: "bottom" } } }
+});
+
+// sound
+let audioCtx = null, soundOn = false, lastBeep = 0;
+$("soundBtn").onclick = () => {
+  audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+  soundOn = !soundOn;
+  $("soundBtn").textContent = soundOn ? "Alert sound: ON" : "Enable alert sound";
+  $("soundBtn").className = soundOn ? "btn" : "btn off";
+};
+function beep() {
+  if (!soundOn || !audioCtx || Date.now() - lastBeep < 2000) return;
+  lastBeep = Date.now();
+  const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+  o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination);
+  g.gain.value = 0.2; o.start(); o.stop(audioCtx.currentTime + 0.4);
+}
+
+// alert + log
+let lastState = "", alerts = [];
+function setAlert(state, text) {
+  const box = $("alert");
+  box.className = state;
+  box.querySelector(".tag").textContent = state === "ok" ? "NORMAL" : state === "warn" ? "WARNING" : "CRITICAL";
+  $("alertText").textContent = text;
+  if (state === "crit") beep();
+  if (state !== lastState && state !== "ok") {
+    alerts.unshift({ t: new Date().toLocaleTimeString(), s: state, m: text });
+    alerts = alerts.slice(0, 8);
+    $("log").innerHTML = "<table>" + alerts.map(a =>
+      `<tr><td>${a.t}</td><td style="color:${a.s==="crit"?"#DC2626":"#B45309"}">${a.m}</td></tr>`).join("") + "</table>";
+  }
+  lastState = state;
+}
+function updateAlert(g, p30, p60) {
+  if (g === null) return;
+  if (g < LOW) setAlert("crit", `Hypoglycemia: glucose ${g.toFixed(1)} mg/dL is below ${LOW}. Take fast-acting sugar.`);
+  else if ((p30 !== null && p30 < LOW) || (p60 !== null && p60 < LOW)) setAlert("crit", "Low glucose predicted within the next 30-60 minutes.");
+  else if (g > HIGH) setAlert("warn", `High glucose: ${g.toFixed(1)} mg/dL (above ${HIGH}).`);
+  else setAlert("ok", "Glucose within target range. No risk detected.");
+}
+
+// refresh
+async function refresh() {
+  try {
+    const q = encodeURIComponent('"$key"');
+    const [lr, hist] = await Promise.all([
+      fetch(`${DB}/latest.json`).then(r => r.json()),
+      fetch(`${DB}/readings.json?orderBy=${q}&limitToLast=${MAX_POINTS}`).then(r => r.json())
+    ]);
+    $("dot").className = "dot on"; $("conn").textContent = "Live";
+    if (!lr) { $("alertText").textContent = "No data yet. Start the sensor or simulator."; return; }
+
+    const g = num(lr.glucose), p30 = num(lr.predicted_30), p60 = num(lr.predicted_60);
+    $("glucose").textContent = fmt(g);
+    $("hr").textContent = fmt(num(lr.heart_rate), 0);
+    $("temp").textContent = fmt(num(lr.temperature), 1);
+    $("act").textContent = fmt(num(lr.activity), 1);
+    $("actstatus").textContent = num(lr.activity) > 4 ? "Exercising" : "Resting";
+    $("p30").textContent = fmt(p30); $("p60").textContent = fmt(p60);
+
+    const pill = $("gpill");
+    if (g !== null) { const s = g < LOW ? ["LOW","crit"] : g > HIGH ? ["HIGH","warn"] : ["NORMAL",""]; pill.textContent = s[0]; pill.className = "pill " + s[1]; }
+
+    if (lr.insulin_dose !== undefined && lr.insulin_dose !== null) {
+      $("ins").textContent = Number(lr.insulin_dose).toFixed(2);
+      $("insstatus").textContent = lr.insulin_dose > 0 ? "Delivering insulin" : "No insulin needed";
+    }
+    $("updated").textContent = (lr.time || "").split("T")[1] || "--";
+    updateAlert(g, p30, p60);
+
+    if (hist) {
+      const rows = Object.keys(hist).sort().map(k => hist[k]);
+      chart.data.labels = rows.map(r => (r.time || "").split("T")[1]);
+      chart.data.datasets[0].data = rows.map(r => num(r.glucose));
+      chart.data.datasets[1].data = rows.map(r => num(r.predicted_30));
+      chart.data.datasets[2].data = rows.map(r => num(r.predicted_60));
+      chart.data.datasets[3].data = rows.map(() => LOW);
+      chart.data.datasets[4].data = rows.map(() => HIGH_T);
+      chart.update();
+      const n = rows.length;
+      if (n >= 4) {
+        const d = num(rows[n-1].glucose) - num(rows[n-4].glucose);
+        $("trendArrow").textContent = d > 6 ? "↑" : d > 2 ? "↗" : d < -6 ? "↓" : d < -2 ? "↘" : "→";
+      }
+    }
+  } catch (e) { $("dot").className = "dot"; $("conn").textContent = "Disconnected"; }
+}
+refresh(); setInterval(refresh, POLL_MS);
+
+// sidebar highlight
+document.querySelectorAll("nav a").forEach(a => a.onclick = () => {
+  document.querySelectorAll("nav a").forEach(x => x.classList.remove("active")); a.classList.add("active");
+});
+</script>
+</body>
+</html>
